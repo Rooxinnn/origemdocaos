@@ -97,6 +97,8 @@
   let crRevision = 0;
   let crAutosaveTimer = null;
   let crSavePromise = null;
+  let crOpenSequence = 0;
+  const crLoadedRawById = new Map();
   const crPendingDrafts = new Map();
   const crSkillMaxBaseline = new WeakMap();
   const CR_DRAFT_PREFIX = "criaturas:rascunho:";
@@ -419,13 +421,19 @@
   }
 
   async function openCreature(id){
+    const openSequence = ++crOpenSequence;
     if(currentCreatureId !== id && !await flushCrBeforeSwitch()) return false;
     clearTimeout(crAutosaveTimer);
     await loadCreaturesIndex();
+    if(openSequence !== crOpenSequence) return false;
     buildAllCrGrids();
+    const raw = await storageGet(crSheetKey(id));
+    // Uma abertura mais recente pode ter sido iniciada enquanto o storage
+    // respondia. Nunca deixa uma resposta antiga trocar a ficha exibida.
+    if(openSequence !== crOpenSequence) return false;
     currentCreatureId = id;
     crDirty = false;
-    const raw = await storageGet(crSheetKey(id));
+    crLoadedRawById.set(id, raw || "");
     clearCreatureForm();
     if(raw){
       try{
@@ -475,6 +483,14 @@
     }
     const savedId = currentCreatureId;
     const savedRevision = crRevision;
+    // Captura os campos ANTES de qualquer await. Assim, se a navegação
+    // mudar a ficha enquanto o storage responde, o autosave nunca mistura
+    // campos da criatura seguinte com o ID da anterior.
+    const formSnapshot = {};
+    crFieldIds().forEach(id => {
+      const field = document.getElementById(id);
+      if(field) formSnapshot[id] = field.value;
+    });
     const btn = document.getElementById("cr_btn_save");
     const originalLabel = btn ? btn.textContent : "";
     if(btn && !isAutosave){ btn.disabled = true; btn.textContent = "Salvando…"; }
@@ -484,6 +500,15 @@
       // conhece. A ficha publicada pode ganhar/perder campos visuais sem
       // descartar informações já salvas ao editar um campo conhecido.
       const previousRaw = await storageGet(crSheetKey(savedId));
+      const expectedRaw = crLoadedRawById.has(savedId) ? crLoadedRawById.get(savedId) : (previousRaw || "");
+      if((previousRaw || "") !== expectedRaw){
+        // Outra aba atualizou a mesma criatura desde a abertura. Preserva o
+        // rascunho nesta aba e interrompe a gravação para evitar sobrescrita.
+        crPendingDrafts.set(savedId, formSnapshot);
+        try{ sessionStorage.setItem(crDraftKey(savedId), JSON.stringify(formSnapshot)); }catch(e){}
+        if(typeof flashIndicator === "function") flashIndicator("⚠ Esta criatura foi alterada em outra aba. Reabra a ficha antes de salvar para evitar perder dados.", true, 6500);
+        return false;
+      }
       let data = {};
       let wasCataloged = false;
       if(previousRaw){
@@ -494,9 +519,10 @@
         data = previous;
         wasCataloged = previous.cr_catalogado === "1";
       }
-      crFieldIds().forEach(id => data[id] = document.getElementById(id).value);
+      Object.keys(formSnapshot).forEach(id => data[id] = formSnapshot[id]);
       const res = await crStorageSet(crSheetKey(savedId), JSON.stringify(data));
       if(res){
+        crLoadedRawById.set(savedId, JSON.stringify(data));
         const idx = creaturesIndex.findIndex(e => e.id === savedId);
         const nome = (data.cr_nome || "").trim() || "Criatura sem nome";
         if(idx >= 0){

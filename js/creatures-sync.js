@@ -410,14 +410,28 @@
         return { ok: false, conflict: true };
       }
 
+      // Compare-and-swap no próprio UPDATE: a checagem acima sozinha não
+      // basta quando duas abas salvam ao mesmo tempo (ambas poderiam ler a
+      // mesma versão antes de qualquer uma gravar).
       const { data: updated, error: updErr } = await client
         .from("creatures")
         .update({ name: safeName, data: safeData })
         .eq("id", localId)
         .eq("user_id", user.id)
+        .eq("updated_at", current.updated_at)
         .select("id,updated_at")
-        .single();
+        .maybeSingle();
       if (updErr) throw updErr;
+      if (!updated) {
+        await writeCloudMeta(localId, Object.assign({}, meta, { conflict: true, pendingSync: false }));
+        setBadge("conflict");
+        if (window.CRISSyncQueue && typeof window.CRISSyncQueue.openConflict === "function") {
+          window.CRISSyncQueue.openConflict("creature", localId);
+        } else if (typeof window.flashIndicator === "function") {
+          window.flashIndicator("☁ Esta criatura foi alterada em outra aba. A gravação foi interrompida para preservar as duas versões.", true, 5000);
+        }
+        return { ok: false, conflict: true };
+      }
       await writeCloudMeta(localId, {
         existsCloud: true,
         lastSyncedCloudUpdatedAt: updated.updated_at,
