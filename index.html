@@ -4198,9 +4198,15 @@ function renderSheetCards(){
   list.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", () => confirmDeleteSheet(b.dataset.del)));
 }
 
-function showWelcomeScreen(){
-  // Sai do modo "ficha de terceiro" (restaura a ficha/inventário do próprio Mestre)
-  if(isForeignSheetOpen()) window.CRISCampaignAgentView.exitIfNeeded();
+async function showWelcomeScreen(){
+  // Não abandona uma ficha remota com alterações pendentes.
+  if(isForeignSheetOpen()){
+    if(typeof window.CRISCampaignAgentView.prepareToLeave === "function"){
+      const foreignSaved = await window.CRISCampaignAgentView.prepareToLeave();
+      if(!foreignSaved){ flashIndicator("✕ Não foi possível salvar a ficha do jogador. Ela continua aberta.", true, 4200); return; }
+    }
+    window.CRISCampaignAgentView.exitIfNeeded();
+  }
   document.getElementById("app_screen").style.display = "none";
   document.getElementById("welcome_screen").style.display = "block";
   renderSheetCards();
@@ -4273,10 +4279,13 @@ document.getElementById("secret_placeholder_ok").addEventListener("click", () =>
 });
 
 async function createNewSheet(){
-  // FASE G — se o Mestre estava vendo a ficha de terceiro (somente
-  // leitura), sai desse modo antes de criar uma ficha nova de verdade.
+  // Antes de sair de uma ficha remota, confirma a gravação da última revisão.
   if (window.CRISCampaignAgentView && typeof window.CRISCampaignAgentView.isActive === "function" && window.CRISCampaignAgentView.isActive()) {
-    window.CRISCampaignAgentView.exitIfNeeded(true); // a nova ficha assume a tela: não restaurar a antiga
+    if (typeof window.CRISCampaignAgentView.prepareToLeave === "function") {
+      const foreignSaved = await window.CRISCampaignAgentView.prepareToLeave();
+      if (!foreignSaved) { flashIndicator("✕ Não foi possível salvar a ficha do jogador. A criação foi cancelada.", true, 4200); return; }
+    }
+    window.CRISCampaignAgentView.exitIfNeeded(true);
   }
   // CORREÇÃO: antes de trocar para a ficha nova, grava a ficha atual (campos,
   // conexões e inventário). Sem isto, edições feitas nos últimos ~0,7s antes de
@@ -4358,7 +4367,12 @@ async function openSheet(id){
   const invRaw = await storageGet(inventoryStorageKey(id));
   let targetInventory = invRaw ? JSON.parse(invRaw) : [];
   if(!Array.isArray(targetInventory)) throw new Error("Não foi possível ler o inventário da ficha selecionada.");
-  const foreign = window.CRISCampaignAgentView?.isActive();
+  let foreign = window.CRISCampaignAgentView?.isActive();
+  if(foreign && window.CRISCampaignAgentView && typeof window.CRISCampaignAgentView.prepareToLeave === "function"){
+    const foreignSaved = await window.CRISCampaignAgentView.prepareToLeave();
+    if(!foreignSaved) throw new Error("Não foi possível salvar a ficha do jogador. A troca foi cancelada para proteger os dados.");
+    foreign = window.CRISCampaignAgentView.isActive();
+  }
   if(currentAgentId && !foreign){
     window.QuickValueAdjustments?.commitPending();
     const deadline = Date.now() + 6000;
