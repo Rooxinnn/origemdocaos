@@ -55,6 +55,7 @@
   var __foreignAgentId = null;
   var __foreignAgentName = null;
   var __restoreAgentId = null;
+  var __foreignOpenRequest = 0;
 
   /* ============================================================
      CORREÇÃO — AUTOSAVE DA FICHA DE TERCEIRO (Problema 1)
@@ -74,6 +75,8 @@
      por exemplo) chegar via Realtime enquanto o Mestre edita.
      ============================================================ */
   var __foreignDirty = false;
+  var __foreignRevision = 0;
+  var __foreignSaveTimer = null;
   var __foreignSaveInFlight = false; // evita saves concorrentes (autosave x clique manual), mesmo padrão de __agentSaveInFlight
   // ETAPA — ERROS/AVISOS: conta falhas consecutivas do AUTOSAVE (não do
   // clique manual) para não disparar um flashIndicator vermelho a cada
@@ -194,23 +197,34 @@
      editar Inventário/Paranormal com a ficha errada carregada) e,
      defensivamente, no início de openSheet()/createNewSheet().
      ============================================================ */
-  function exitForeignModeIfNeeded() {
+  function exitForeignModeIfNeeded(skipRestore) {
     if (!__foreignActive) return;
+    // skipRestore=true: quem chamou (openSheet/createNewSheet/logout) já vai
+    // carregar OUTRA ficha logo em seguida — restaurar a antiga aqui criaria
+    // uma corrida que sobrescreve a ficha recém-aberta.
+    var restoreId = skipRestore ? null : __restoreAgentId;
+    __foreignOpenRequest++;
     __foreignActive = false;
     __foreignAgentId = null;
     __foreignAgentName = null;
     __foreignDirty = false;
+    if (__foreignSaveTimer) { clearTimeout(__foreignSaveTimer); __foreignSaveTimer = null; }
     hideBanner();
     var btnSave = $("btn_save_agent");
     if (btnSave) btnSave.style.display = "";
 
-    if (__restoreAgentId && typeof window.openSheet === "function") {
+    if (restoreId && typeof window.openSheet === "function") {
       // openSheet() já restaura Conexões (via wrapSheetFunctions() em
       // js/character-connections.js, que chama renderAll() depois) e
       // Inventário (via loadInventory(id), que já roda dentro do
       // openSheet() original) da ficha do próprio Mestre — nenhuma
       // chamada extra é necessária neste caminho.
-      window.openSheet(__restoreAgentId);
+      // CORREÇÃO: antes de reabrir a ficha do Mestre, recarrega o INVENTÁRIO dele do
+      // armazenamento. Sem isto, invItems ainda continha o inventário do jogador e o
+      // openSheet() o gravava na chave do Mestre (inventário do Mestre sumia/era trocado).
+      Promise.resolve(typeof window.loadInventory === "function" ? window.loadInventory(restoreId) : null)
+        .catch(function () {})
+        .then(function () { return window.openSheet(restoreId); });
     } else {
       clearFields();
       refreshForeignConnections();
@@ -221,13 +235,44 @@
   }
 
   async function openForeignAgentSheet(agentId, fallbackName) {
+    var openRequestId = ++__foreignOpenRequest;
     // Protege edições não salvas da PRÓPRIA ficha do Mestre antes de
     // substituir os campos pelos de outra pessoa.
-    if (!__foreignActive && typeof window.isAgentDirty === "function" && window.isAgentDirty()) {
-      var ok = window.confirm(
-        "Você tem alterações não salvas na sua própria ficha. Elas serão perdidas ao abrir a ficha de outro personagem. Deseja continuar?"
-      );
-      if (!ok) return;
+    // CORREÇÃO: em vez de perguntar e deixar o autosave pendente gravar os dados do
+    // jogador na ficha do Mestre, salva a ficha PRÓPRIA (e o inventário dela) agora,
+    // antes de qualquer campo ser trocado. Se não conseguir salvar, cancela.
+    // Ao trocar de uma ficha de terceiro para outra, primeiro conclui o salvamento
+    // da ficha anterior. Nunca reutiliza o formulário enquanto houver gravação pendente.
+    if (__foreignActive && __foreignAgentId !== agentId) {
+      var left = await prepareToLeaveForeignSheet();
+      if (!left) return;
+    }
+
+    // Antes de entrar no modo remoto, cancela qualquer autosave da ficha própria.
+    // Um timer antigo não pode sobreviver à troca de identidade do formulário.
+    if (!__foreignActive && window.currentAgentId) {
+      try {
+        if (typeof __agentAutosaveTimer !== "undefined") { clearTimeout(__agentAutosaveTimer); __agentAutosaveTimer = null; }
+        if (window.QuickValueAdjustments && typeof window.QuickValueAdjustments.commitPending === "function") window.QuickValueAdjustments.commitPending();
+        var ownDeadline = Date.now() + 7000;
+        while (typeof __agentSaveInFlight !== "undefined" && __agentSaveInFlight) {
+          if (Date.now() > ownDeadline) throw new Error("salvamento da ficha própria demorou demais");
+          await new Promise(function (resolve) { setTimeout(resolve, 40); });
+        }
+        if (typeof window.isAgentDirty === "function" && window.isAgentDirty() && typeof window.saveAgent === "function") {
+          await window.saveAgent(true);
+          if (window.isAgentDirty()) throw new Error("não salvou");
+        }
+        if (typeof window.getOpenInventorySnapshot === "function" && typeof window.inventoryStorageKey === "function") {
+          var invOk = await window.storageSet(window.inventoryStorageKey(window.currentAgentId), JSON.stringify(window.getOpenInventorySnapshot()), 1, true);
+          if (!invOk) throw new Error("inventário não salvou");
+        }
+      } catch (saveErr) {
+        if (typeof window.flashIndicator === "function") {
+          window.flashIndicator("✕ Não foi possível salvar sua ficha antes de abrir a de outro personagem. Tente novamente.", true, 4200);
+        }
+        return;
+      }
     }
 
     var client = getClient();
@@ -241,6 +286,9 @@
     try {
       var res = await client.from("agents").select("id,name,data").eq("id", agentId).maybeSingle();
       if (res.error) throw res.error;
+      // Uma resposta antiga não pode substituir a ficha que o Mestre pediu
+      // abrir por último (cliques rápidos em personagens diferentes).
+      if (openRequestId !== __foreignOpenRequest) return;
       if (!res.data) {
         if (typeof window.flashIndicator === "function") {
           window.flashIndicator("✕ Não foi possível abrir esta ficha.", true, 3000);
@@ -256,6 +304,9 @@
       // entra em modo terceiro — evita que abrir ficha de terceiro duas
       // vezes seguidas sobrescreva a referência de restauração correta.
       if (!__foreignActive) __restoreAgentId = window.currentAgentId || null;
+      if (__foreignSaveTimer) { clearTimeout(__foreignSaveTimer); __foreignSaveTimer = null; }
+      __foreignRevision++;
+      __foreignDirty = false;
       __foreignActive = true;
       __foreignAgentId = agentId;
 
@@ -318,6 +369,7 @@
     __foreignSaveInFlight = true;
 
     var agentIdAtSaveStart = __foreignAgentId; // protege contra "Voltar"/trocar de ficha no meio do salvamento
+    var revisionAtSaveStart = __foreignRevision;
     var btn = $("cris_foreign_banner_salvar");
     var originalLabel = btn ? btn.textContent : null;
     var textEl = $("cris_foreign_banner_text");
@@ -346,6 +398,17 @@
       }
 
       var nomeFicha = (data.nome || "").trim() || "Ficha sem nome";
+
+      // CORREÇÃO (inventário do jogador sumindo): agents.data guarda, além dos campos
+      // da ficha, "inventario" e "localSheetId" (ver js/supabase-sync.js). Gravar só
+      // os campos apagava o inventário do jogador na nuvem. Agora relê o registro
+      // atual e MESCLA: os campos editados substituem os antigos; todo o resto
+      // (inventário, localSheetId etc.) é preservado.
+      var cur = await client.from("agents").select("data").eq("id", agentIdAtSaveStart).single();
+      if (cur.error) throw cur.error;
+      var curData = (cur.data && cur.data.data && typeof cur.data.data === "object") ? cur.data.data : {};
+      data = Object.assign({}, curData, data);
+
       var upd = await client
         .from("agents")
         .update({ name: nomeFicha, data: data, updated_at: new Date().toISOString() })
@@ -367,7 +430,7 @@
         window.CRISAgentsRealtime.markSelfWrite(upd.data.id, upd.data.updated_at);
       }
 
-      __foreignDirty = false;
+      if (__foreignAgentId === agentIdAtSaveStart && __foreignRevision === revisionAtSaveStart) __foreignDirty = false;
       __foreignAutosaveFailStreak = 0;
       __foreignAutosaveAlerted = false;
 
@@ -435,12 +498,40 @@
      ------------------------------------------------------------ */
   function getForeignSaveDebounced() {
     if (!__foreignSaveDebounced) {
-      var fn = (typeof window.debounce === "function")
-        ? window.debounce(function () { saveForeignAgentSheet(true); }, 700)
-        : function () { saveForeignAgentSheet(true); }; // fallback defensivo — nunca deveria faltar
-      __foreignSaveDebounced = fn;
+      __foreignSaveDebounced = function () {
+        if (__foreignSaveTimer) clearTimeout(__foreignSaveTimer);
+        __foreignSaveTimer = setTimeout(function () {
+          __foreignSaveTimer = null;
+          saveForeignAgentSheet(true);
+        }, 700);
+      };
     }
     return __foreignSaveDebounced;
+  }
+
+  // Barreira obrigatória antes de sair de uma ficha remota ou abrir outra.
+  // Espera qualquer UPDATE em andamento e só libera a troca quando a última
+  // revisão editada estiver confirmada no Supabase.
+  async function prepareToLeaveForeignSheet() {
+    if (!__foreignActive) return true;
+    if (__foreignSaveTimer) { clearTimeout(__foreignSaveTimer); __foreignSaveTimer = null; }
+    if (window.QuickValueAdjustments && typeof window.QuickValueAdjustments.commitPending === "function") {
+      window.QuickValueAdjustments.commitPending();
+    }
+    var deadline = Date.now() + 10000;
+    while (__foreignSaveInFlight) {
+      if (Date.now() > deadline) return false;
+      await new Promise(function (resolve) { setTimeout(resolve, 40); });
+    }
+    if (__foreignSaveTimer) { clearTimeout(__foreignSaveTimer); __foreignSaveTimer = null; }
+    if (__foreignDirty) {
+      await saveForeignAgentSheet(false);
+      while (__foreignSaveInFlight) {
+        if (Date.now() > deadline) return false;
+        await new Promise(function (resolve) { setTimeout(resolve, 40); });
+      }
+    }
+    return !__foreignDirty;
   }
 
   /* ------------------------------------------------------------
@@ -462,6 +553,7 @@
       if (!__foreignActive) return;
       if (!e.target || !e.target.matches || !e.target.matches("input, textarea, select")) return;
       __foreignDirty = true;
+      __foreignRevision++;
       getForeignSaveDebounced()();
     }
     panel.addEventListener("input", onEdit);
@@ -519,8 +611,14 @@
   function wireAutoExitOnOtherTabs() {
     document.querySelectorAll(".tab-btn").forEach(function (btn) {
       if (btn.dataset.tab === "agentes") return;
-      btn.addEventListener("click", function () {
-        if (__foreignActive) exitForeignModeIfNeeded();
+      btn.addEventListener("click", async function () {
+        if (!__foreignActive) return;
+        var ready = await prepareToLeaveForeignSheet();
+        if (ready) {
+          exitForeignModeIfNeeded();
+        } else if (typeof window.flashIndicator === "function") {
+          window.flashIndicator("✕ Não foi possível salvar a ficha do jogador. Volte para ela e tente novamente.", true, 4200);
+        }
       });
     });
   }
@@ -528,7 +626,12 @@
   function wireBanner() {
     var voltarBtn = $("cris_foreign_banner_voltar");
     if (voltarBtn) {
-      voltarBtn.addEventListener("click", function () {
+      voltarBtn.addEventListener("click", async function () {
+        var ready = await prepareToLeaveForeignSheet();
+        if (!ready) {
+          if (typeof window.flashIndicator === "function") window.flashIndicator("✕ Não foi possível salvar as alterações. A ficha continua aberta.", true, 4000);
+          return;
+        }
         exitForeignModeIfNeeded();
         var tabBtn = document.querySelector('.tab-btn[data-tab="campanhas"]');
         if (tabBtn) tabBtn.click();
@@ -553,6 +656,7 @@
   window.CRISCampaignAgentView = {
     open: openForeignAgentSheet,
     exitIfNeeded: exitForeignModeIfNeeded,
+    prepareToLeave: prepareToLeaveForeignSheet,
     isActive: function () { return __foreignActive; },
     // usados por js/agents-realtime.js para rotear um evento de UPDATE
     // recebido do Supabase até esta ficha de terceiro (quando aplicável).

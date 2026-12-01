@@ -1236,8 +1236,11 @@
         listEl.classList.add("is-open");
         toggleBtn.textContent = "▾ Ocultar Personagens";
         if (!loaded) {
-          loaded = true;
-          await renderPlayerCharacterList(listEl, row.user_id, row.is_master);
+          toggleBtn.disabled = true;
+          toggleBtn.textContent = "Carregando…";
+          loaded = await renderPlayerCharacterList(listEl, row.user_id, row.is_master);
+          toggleBtn.disabled = false;
+          toggleBtn.textContent = "▾ Ocultar Personagens";
         }
       });
       card.appendChild(toggleBtn);
@@ -1278,7 +1281,7 @@
         .eq("user_id", userId);
       if (linkErr) throw linkErr;
 
-      if (!links || links.length === 0) { container.innerHTML = ""; return; }
+      if (!links || links.length === 0) { container.innerHTML = '<p class="empty-state">Nenhum personagem vinculado a este jogador.</p>'; return true; }
 
       const agentIds = links.map((l) => l.agent_id);
       // Permitido pela RLS agents_select_campaign_master (já existente):
@@ -1293,9 +1296,10 @@
       (agents || []).forEach((a) => { agentsById[a.id] = a; });
 
       container.innerHTML = "";
+      let missingCount = 0;
       links.forEach((link) => {
         const agent = agentsById[link.agent_id];
-        if (!agent) return; // vínculo órfão (agente apagado) — não mostra
+        if (!agent) { missingCount++; return; } // vínculo órfão ou bloqueado por RLS
         const data = (agent.data && typeof agent.data === "object") ? agent.data : {};
         const nome = (agent.name || data.nome || "Ficha sem nome").trim();
 
@@ -1333,9 +1337,38 @@
 
         container.appendChild(row);
       });
+      if (missingCount > 0) {
+        const warning = document.createElement("p");
+        warning.className = "empty-state";
+        warning.textContent = missingCount + " ficha(s) vinculada(s) não puderam ser carregadas. Atualize a lista ou confira o acesso no Supabase.";
+        container.appendChild(warning);
+        return false;
+      }
+      return true;
     } catch (e) {
       console.error("[CRIS Campanhas] Falha ao listar personagens do jogador:", e);
-      container.innerHTML = '<p class="empty-state">Falha ao carregar personagens.</p>';
+      container.innerHTML = "";
+      const msg = document.createElement("p");
+      msg.className = "empty-state";
+      msg.textContent = window.CRISFriendlyError
+        ? window.CRISFriendlyError(e, "Não foi possível carregar os personagens.")
+        : "Não foi possível carregar os personagens. Verifique a conexão e tente novamente.";
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = "Tentar novamente";
+      retry.addEventListener("click", async () => {
+        retry.disabled = true;
+        retry.textContent = "Carregando…";
+        const ok = await renderPlayerCharacterList(container, userId, isRowMaster);
+        if (ok) {
+          const card = container.closest(".camp-player-card");
+          const toggle = card && card.querySelector("button");
+          if (toggle) toggle.textContent = "▾ Ocultar Personagens";
+        }
+        retry.disabled = false;
+      });
+      container.append(msg, retry);
+      return false;
     }
   }
 
