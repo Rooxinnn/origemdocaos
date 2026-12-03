@@ -52,6 +52,26 @@
       return {ok:false,error};
     }
   }
+  async function update(id,patch){
+    const owner=await user();
+    if(!owner || !client()) return {ok:false,offline:true};
+    if(typeof id!=='string' || !id.startsWith('minha:') || !patch || typeof patch!=='object') return {ok:false};
+    const allowed=['nome','dimensao','tipo','imagem','descricao','ficha'],clean={};
+    for(const key of allowed) if(Object.prototype.hasOwnProperty.call(patch,key)) clean[key]=patch[key];
+    if(!Object.keys(clean).length) return {ok:false};
+    try{
+      const {data,error}=await client().from(TABLE).select('payload').eq('id',id).eq('owner_id',owner.id).maybeSingle();
+      if(error) throw error;
+      if(!data) return {ok:false,forbidden:true};
+      const payload={...(data.payload||{}),...clean};
+      const safeImage=typeof payload.imagem==='string' && (/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(payload.imagem) || /^https:\/\//i.test(payload.imagem));
+      if(payload.imagem && !safeImage) payload.imagem=null;
+      const result=await client().from(TABLE).update({payload,updated_at:new Date().toISOString()}).eq('id',id).eq('owner_id',owner.id).select('id');
+      if(result.error) throw result.error;
+      if(!result.data?.length) return {ok:false,forbidden:true};
+      return {ok:true};
+    }catch(error){console.error('[Compêndio] Falha ao editar publicação:',error);return {ok:false,error};}
+  }
   async function unpublish(id){
     const catalogId=id.startsWith('minha:')?id:'minha:'+id;
     const owner=await user();
@@ -99,7 +119,7 @@
           ? p.imagem : null;
         return {id:row.id,nome:String(p.nome||'Criatura sem nome'),dimensao:p.dimensao,
           tipo:p.tipo,imagem:image,descricao:p.descricao,ficha:p.ficha,
-          ownerId:row.owner_id};
+          ownerId:row.owner_id,isOwner:row.owner_id===atStart?.id};
       }).filter(item=>validSheet(item.ficha) && typeof item.id==='string' && item.id.startsWith('minha:'))};
     }catch(error){console.error('[Compêndio] Falha ao carregar catálogo público:',error);
       return {ok:false,items:[],error};}
@@ -125,6 +145,6 @@
     const catalogId=id.startsWith('minha:')?id:'minha:'+id;
     return (await pending(key)).includes(catalogId);
   }
-  window.CRISCreatureCatalog={publish,unpublish,list,reconcile,isPending,
+  window.CRISCreatureCatalog={publish,update,unpublish,list,reconcile,isPending,
     pendingPublishIds:()=>pending(publishKey)};
 })();

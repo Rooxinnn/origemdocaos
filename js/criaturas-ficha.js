@@ -292,17 +292,27 @@
     });
   }
 
+  function ensureCrfPublicEditor(){
+    let modal=document.getElementById('crf_public_editor');if(modal)return modal;
+    modal=document.createElement('div');modal.id='crf_public_editor';modal.style.cssText='position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.84);display:none;overflow:auto;padding:24px 12px;';
+    modal.innerHTML=`<div style="max-width:900px;margin:4vh auto;background:#17191d;border:1px solid #555;border-radius:12px;padding:22px;color:#eee"><h2>Editar publicação do Compêndio</h2><p>As alterações ficam somente na cópia pública; a ficha privada original não será modificada.</p><label>Nome<input id="crf_pub_name" style="width:100%;margin:6px 0 14px;padding:10px"></label><label>Tipo<input id="crf_pub_type" style="width:100%;margin:6px 0 14px;padding:10px"></label><label>Dimensão<select id="crf_pub_dim" style="width:100%;margin:6px 0 14px;padding:10px"><option value="infernal">Infernal</option><option value="arkanjerial">Arkanjerial</option><option value="terrena">Terrena</option><option value="carnical">Carnical</option><option value="sombria">Sombria</option><option value="perdicao">Perdição</option><option value="limbica">Límbica</option></select></label><label>Descrição<textarea id="crf_pub_desc" rows="3" style="width:100%;margin:6px 0 14px;padding:10px"></textarea></label><label>Ficha completa (JSON)<textarea id="crf_pub_sheet" rows="22" spellcheck="false" style="width:100%;margin:6px 0 14px;padding:10px;font:13px monospace;white-space:pre;tab-size:2"></textarea></label><div style="display:flex;justify-content:flex-end;gap:10px"><button type="button" id="crf_pub_cancel">Cancelar</button><button type="button" id="crf_pub_save">Salvar publicação</button></div></div>`;
+    document.body.appendChild(modal);
+    modal.querySelector('#crf_pub_cancel').onclick=()=>modal.style.display='none';
+    modal.querySelector('#crf_pub_save').onclick=async()=>{
+      const save=modal.querySelector('#crf_pub_save');save.disabled=true;
+      try{
+        let ficha;try{ficha=JSON.parse(modal.querySelector('#crf_pub_sheet').value)}catch(e){throw new Error('O JSON da ficha está inválido.');}
+        if(!ficha||typeof ficha!=='object'||Array.isArray(ficha))throw new Error('A ficha precisa ser um objeto JSON.');
+        const result=await window.CRISCreatureCatalog?.update(crfCurrentCreature?.id,{nome:modal.querySelector('#crf_pub_name').value.trim(),tipo:modal.querySelector('#crf_pub_type').value.trim(),dimensao:modal.querySelector('#crf_pub_dim').value,descricao:modal.querySelector('#crf_pub_desc').value.trim(),ficha});
+        if(!result?.ok)throw new Error(result?.forbidden?'Somente quem publicou pode editar esta ficha.':'Não foi possível salvar a publicação.');
+        modal.style.display='none';window.flashIndicator?.('Publicação atualizada. A ficha privada permaneceu intacta.',false,3500);await window.__cpdBackToCompendioScreen?.();
+      }catch(e){window.flashIndicator?.(e.message||'Erro ao salvar a publicação.',true,4500)}finally{save.disabled=false}
+    };return modal;
+  }
   async function editCrfCreature(button){
-    const id = crfCurrentCreature?.sourceSheetId;
-    if(!id) return;
-    button.disabled = true;
-    try{
-      if(!await window.CRISCreatureSheets?.editCataloged(id)) throw new Error("Ficha não pertence à conta atual.");
-      closeCrfDetail();
-    }catch(e){
-      console.error("[Compêndio] Edição indisponível:",e);
-      window.flashIndicator?.("Não foi possível abrir a ficha desta criatura para edição.",true,3500);
-    }finally{ button.disabled = false; }
+    const c=crfCurrentCreature;if(!c?.isOwner)return;button.disabled=true;
+    try{const m=ensureCrfPublicEditor();m.querySelector('#crf_pub_name').value=c.nome||'';m.querySelector('#crf_pub_type').value=c.tipo||'';m.querySelector('#crf_pub_dim').value=c.dimensao||'terrena';m.querySelector('#crf_pub_desc').value=c.descricao||c.ficha?.descricao?.aparencia||'';m.querySelector('#crf_pub_sheet').value=JSON.stringify(c.ficha,null,2);m.style.display='block'}
+    catch(e){console.error('[Compêndio] Edição indisponível:',e);window.flashIndicator?.('Não foi possível abrir o editor da publicação.',true,3500)}finally{button.disabled=false}
   }
 
   function setCrfPhoto(c){
@@ -354,8 +364,8 @@
     const edit = document.getElementById("crf_edit");
     const imageButton = document.getElementById("crf_image_button");
     if(convert) convert.dataset.cpdId = id;
-    if(remove){remove.hidden = !c.sourceSheetId;remove.dataset.cpdId = id;}
-    if(edit) edit.hidden = !c.sourceSheetId;
+    if(remove){remove.hidden = !(c.isOwner || c.sourceSheetId);remove.dataset.cpdId = id;}
+    if(edit) edit.hidden = !c.isOwner;
     if(imageButton){imageButton.hidden = !c.sourceSheetId;imageButton.textContent = c.imagem ? "Trocar imagem" : "Adicionar imagem";}
     const dim = window.__cpdGetDimInfo ? window.__cpdGetDimInfo(c.dimensao) : null;
     const f = c.ficha;

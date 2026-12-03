@@ -546,13 +546,13 @@
           try { await window.CRISCreaturesSync.syncCreatureToCloud(savedId, nome, data); }
           catch (e) { console.error("[Criaturas] Erro ao sincronizar salvamento com a nuvem:", e); }
         }
-        if(window.CRISCreatureCatalog){
-          const published = data.cr_catalogado === "1"
-            ? await window.CRISCreatureCatalog.publish(savedId,data)
-            : wasCataloged ? await window.CRISCreatureCatalog.unpublish(savedId) : {ok:true};
-          if(!published.ok && !isAutosave && typeof flashIndicator === "function")
-            flashIndicator("Ficha salva neste dispositivo. A atualização do compêndio público está pendente.",true,4500);
+        if(window.CRISCreatureCatalog && data.cr_catalogado !== "1" && wasCataloged){
+          const unpublished = await window.CRISCreatureCatalog.unpublish(savedId);
+          if(!unpublished.ok && !isAutosave && typeof flashIndicator === "function")
+            flashIndicator("Ficha salva neste dispositivo. A retirada do Compêndio público está pendente.",true,4500);
         }
+        // Salvar/editar a ficha privada não atualiza a cópia publicada.
+        // Publicação e edição pública acontecem somente pelas ações do Compêndio.
         return true;
       } else {
         if(!isAutosave && typeof flashIndicator === "function") flashIndicator("✕ Não foi possível salvar a criatura. Tente novamente.", true, 3000);

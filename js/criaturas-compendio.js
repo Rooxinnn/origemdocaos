@@ -78,7 +78,7 @@
     const published=cpdPublicCreatures.map(item=>{
       const mine=own.get(item.id);
       own.delete(item.id);
-      return mine ? {...(cpdPendingPublish.has(item.id)?mine:item),sourceSheetId:mine.sourceSheetId} : item;
+      return mine ? {...(cpdPendingPublish.has(item.id)?mine:item),sourceSheetId:mine.sourceSheetId,isOwner:true} : item;
     });
     return [...CPD_CREATURES,...published,...own.values()];
   }
@@ -216,7 +216,7 @@
       <div class="cpd-card-action">
         <button type="button" class="cpd-card-btn" data-cpd-open="${esc(c.id)}">Ficha</button>
         <button type="button" class="cpd-card-btn cpd-card-secondary" data-cpd-convert="${esc(c.id)}">Criar ficha</button>
-        ${c.sourceSheetId ? `<button type="button" class="cpd-card-btn cpd-card-remove" data-cpd-remove="${esc(c.id)}">Retirar</button>` : ""}
+        ${c.isOwner || c.sourceSheetId ? `<button type="button" class="cpd-card-btn cpd-card-remove" data-cpd-remove="${esc(c.id)}">Retirar</button>` : ""}
       </div>
     `;
     return card;
@@ -259,53 +259,20 @@
     }finally{ if(button) button.disabled = false; }
   }
   async function removeCpdCreature(id, button){
-    const creature = findCpdCreature(id);
-    if(!creature?.sourceSheetId || !window.CRISCreatureSheets?.setCataloged) return false;
-    if(button) button.disabled = true;
+    const creature=findCpdCreature(id);
+    if(!creature || !(creature.isOwner || creature.sourceSheetId)) return false;
+    if(button) button.disabled=true;
     try{
-      const saved = await window.CRISCreatureSheets.setCataloged(creature.sourceSheetId,false);
-      if(!saved) throw new Error("Não foi possível salvar a alteração.");
-      await loadMyCpdCreatures();
-      returnToCompendioScreen();
-      renderCpdGrid();
-      const pending = await window.CRISCreatureCatalog?.isPending?.(creature.sourceSheetId,"remove");
-      if(typeof window.flashIndicator === "function") window.flashIndicator(pending
-        ? "Retirada salva nesta conta. A remoção para todos será concluída ao sincronizar."
-        : "Criatura retirada do Compêndio para todos. A ficha original foi mantida.",!!pending,4000);
-      return true;
-    }catch(e){
-      console.error("[Compêndio] Erro ao retirar criatura:",e);
-      if(typeof window.flashIndicator === "function") window.flashIndicator("Não foi possível retirar esta criatura do Compêndio.",true,3500);
-      return false;
-    }finally{ if(button) button.disabled = false; }
-  }
-  function buildCpdSection(dim, list){
-    const section = document.createElement("div");
-    section.className = "cpd-section" + (dim ? " cpd-dim-" + dim.key : "");
-    section.innerHTML = `
-      <div class="cpd-section-header">
-        <span class="cpd-section-dot"></span>
-        <h3>${dim ? esc(dim.label) : ""}</h3>
-        <span class="cpd-section-count">${list.length} registro(s)</span>
-      </div>
-    `;
-    const body = document.createElement("div");
-    body.className = "cpd-flat-grid";
-    if(list.length === 0){
-      body.innerHTML = '<div class="cpd-empty cpd-empty-inline">Nenhum registro catalogado nesta dimensão.</div>';
-    } else {
-      list.forEach(c => body.appendChild(buildCpdCard(c)));
-    }
-    section.appendChild(body);
-    return section;
+      let saved=false;
+      if(creature.sourceSheetId && window.CRISCreatureSheets?.setCataloged) saved=await window.CRISCreatureSheets.setCataloged(creature.sourceSheetId,false);
+      else if(creature.isOwner && window.CRISCreatureCatalog?.unpublish) saved=!!(await window.CRISCreatureCatalog.unpublish(creature.id))?.ok;
+      if(!saved) throw new Error('Não foi possível retirar a publicação.');
+      await loadMyCpdCreatures();returnToCompendioScreen();renderCpdGrid();
+      window.flashIndicator?.('Publicação retirada do Compêndio. A ficha privada foi mantida.',false,4000);return true;
+    }catch(e){console.error('[Compêndio] Erro ao retirar criatura:',e);window.flashIndicator?.('Não foi possível retirar esta criatura do Compêndio.',true,3500);return false;}
+    finally{if(button) button.disabled=false;}
   }
 
-  /* ---------- grade principal ----------
-     Sem busca: "Todas" agrupa por dimensão (todas as sete, mesmo
-     vazias — estrutura preparada para futuras criaturas); uma
-     dimensão específica mostra só a seção dela.
-     Com busca: grade única (nome), respeitando o filtro de
-     dimensão ativo; sem resultado -> "Nenhuma criatura encontrada." */
   function renderCpdGrid(){
     const container = document.getElementById("cpd_grid");
     if(!container) return;
@@ -364,7 +331,7 @@
     const convert = document.getElementById("cpd_reg_convert");
     const remove = document.getElementById("cpd_reg_remove");
     if(convert) convert.dataset.cpdId = id;
-    if(remove){remove.hidden = !c.sourceSheetId;remove.dataset.cpdId = id;}
+    if(remove){remove.hidden = !(c.isOwner || c.sourceSheetId);remove.dataset.cpdId = id;}
 
     const photo = document.getElementById("cpd_reg_photo");
     const fallback = document.getElementById("cpd_reg_photo_fallback");
