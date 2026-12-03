@@ -51,68 +51,9 @@
     { key:"limbica",     label:"Límbica",      emoji:"⚪" }
   ];
 
-  // Registros publicados com o site. Fichas dos usuários são unidas
-  // a esta lista em tempo de execução, sem alterar este catálogo fixo.
-  const CPD_CREATURES = [
-    /* ---- placeholders de teste visual (etapa de design) ----
-       Fictícios, sem ficha/habilidades/regras — apenas para testar
-       a identidade visual das 7 dimensões. Podem ser removidos
-       futuramente sem afetar nenhum outro sistema. */
-    {
-      id: "teste_infernal",
-      nome: "Criatura Infernal",
-      dimensao: "infernal",
-      tipo: "Entidade Infernal",
-      imagem: null,
-      descricao: null,
-      fichaCompleta: null
-    },
-    {
-      id: "teste_arkanjerial",
-      nome: "Entidade Arkanjerial",
-      dimensao: "arkanjerial",
-      tipo: "Ser Celestial",
-      imagem: null,
-      descricao: null,
-      fichaCompleta: null
-    },
-    {
-      id: "teste_carnical",
-      nome: "Aberração Carnical",
-      dimensao: "carnical",
-      tipo: "Aberração",
-      imagem: null,
-      descricao: null,
-      fichaCompleta: null
-    },
-    {
-      id: "teste_sombria",
-      nome: "Anomalia Sombria",
-      dimensao: "sombria",
-      tipo: "Anomalia",
-      imagem: null,
-      descricao: null,
-      fichaCompleta: null
-    },
-    {
-      id: "teste_perdicao",
-      nome: "Fragmento da Perdição",
-      dimensao: "perdicao",
-      tipo: "Fragmento",
-      imagem: null,
-      descricao: null,
-      fichaCompleta: null
-    },
-    {
-      id: "teste_limbica",
-      nome: "Falha Límbica",
-      dimensao: "limbica",
-      tipo: "Falha",
-      imagem: null,
-      descricao: null,
-      fichaCompleta: null
-    }
-  ];
+  // O catálogo contém somente criaturas realmente cadastradas. Registros
+  // fictícios de teste visual foram removidos para não aparecerem aos usuários.
+  const CPD_CREATURES = [];
 
   function esc(s){
     if(typeof window.escapeHtml === "function") return window.escapeHtml(s);

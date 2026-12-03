@@ -1521,7 +1521,14 @@
     // Recarrega somente a biblioteca local ativa. O modo visitante usa a
     // mesma interface, mas uma área de armazenamento separada por aparelho.
     reloadLibrary: loadCustomConnections,
-    importLibrary: importCustomLibrary
+    importLibrary: importCustomLibrary,
+    getPublicEntries: function(refs){
+      return (Array.isArray(refs) ? refs : []).map(function(ref){
+        var entry = findConnByRef(ref);
+        if(!entry) return null;
+        return { id: ref, name: entry.n, description: entry.description || (entry.e || []).map(function(e){return e.x || "";}).join("\n\n"), fields: entry.c || {}, effects: entry.e || [], custom: !!entry.__custom };
+      }).filter(Boolean);
+    }
   };
 
   // ETAPA 4.1B — chamado por index.html: syncAfterLogin() a partir de

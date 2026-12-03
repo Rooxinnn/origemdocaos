@@ -45,7 +45,7 @@
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
   for (const [text, tab] of [['Compêndio', 'compendio'], ['Guia do Livro', 'guialivro']]) menu.append(button(text, () => browse(tab)));
-  menu.append(button('Bestiário de Agentes', () => {
+  menu.append(button('Registro de Agentes', () => {
     access.open = false;
     window.CRISAgentBestiary?.open();
   }));
