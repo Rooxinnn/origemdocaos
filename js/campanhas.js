@@ -527,6 +527,30 @@
      já restringe isso ao Mestre; não foi preciso criar/alterar
      nenhuma policy para isto.
      ============================================================ */
+  // OdC Bridge: teste de transporte, sem acesso às reservas.
+  function mountFoundryTest() {
+    const anchor = $("camp_editar_confirmar");
+    if (!anchor || !currentCampaign || !isCurrentUserMaster()) return;
+    document.getElementById("odc-foundry-test")?.remove();
+    const campaign = currentCampaign.id;
+    const panel = document.createElement("fieldset");
+    panel.id = "odc-foundry-test";
+    panel.style.cssText = "margin:12px 0;padding:12px;border:1px solid currentColor;border-radius:6px;min-width:0;";
+    const legend = document.createElement("legend"); legend.textContent = "Integração Foundry — teste"; panel.append(legend);
+    const status = document.createElement("p"); status.setAttribute("role","status"); status.textContent = "Gere um código ou teste uma conexão existente.";
+    const input = document.createElement("input"); input.readOnly = true; input.placeholder = "Código temporário"; input.style.cssText = "width:100%;box-sizing:border-box;margin:8px 0;";
+    const buttons = document.createElement("div"); buttons.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;";
+    panel.append(input,buttons,status);
+    const modal = $("camp_editar_modal");
+    const rpc = async (name,args) => { const c=getClient(); if(!c) throw Error("Supabase indisponível"); const {data,error}=await c.rpc(name,args); if(error) throw Error(error.message); return data; };
+    let busy=false, requestId=null;
+    function button(label,action) { const b=document.createElement("button"); b.type="button"; b.textContent=label; b.className="camp-btn-primary"; buttons.append(b); b.onclick=async()=>{if(busy)return; busy=true; for(const x of buttons.children)x.disabled=true; try{await action();}catch(e){status.textContent="Erro: "+e.message;}finally{busy=false;for(const x of buttons.children)x.disabled=false;}}; }
+    button("Gerar código",async()=>{input.value=await rpc("odc_create_pairing",{p_campaign:campaign});status.textContent="Código válido por 10 minutos, uso único.";});
+    button("Copiar",async()=>{if(!input.value)throw Error("Gere um código primeiro");await navigator.clipboard.writeText(input.value);status.textContent="Código copiado.";});
+    button("Testar 1d20",async()=>{if(!requestId)requestId=crypto.randomUUID(); await rpc("odc_request_test_roll",{p_campaign:campaign,p_id:requestId});status.textContent="Aguardando Foundry…";for(let i=0;i<30;i++){if(!panel.isConnected||modal.style.display==="none")return;const r=await rpc("odc_get_roll_status",{p_id:requestId});if(r?.status==="confirmed"||r?.status==="cancelled"){status.textContent=r.status==="confirmed"?"Foundry respondeu: 1d20 = "+r.total:"Teste cancelado.";requestId=null;return;}await new Promise(r=>setTimeout(r,1000));}status.textContent="Sem confirmação. Clique novamente para consultar o mesmo teste.";});
+    button("Desconectar",async()=>{if(!confirm("Revogar a conexão Foundry desta campanha?"))return;await rpc("odc_disconnect_foundry",{p_campaign:campaign});input.value="";status.textContent="Conexão revogada.";});
+    anchor.parentElement.before(panel);
+  }
   function openEditarCampanhaModal() {
     if (!currentCampaign || !isCurrentUserMaster()) return;
     $("camp_editar_nome").value = currentCampaign.name || "";
@@ -534,6 +558,7 @@
     const erroEl = $("camp_editar_erro");
     if (erroEl) erroEl.style.display = "none";
     atualizarCapaEditarPreview();
+    mountFoundryTest();
     const modal = $("camp_editar_modal");
     if (modal) modal.style.display = "flex";
   }
