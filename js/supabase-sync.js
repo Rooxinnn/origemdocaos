@@ -309,7 +309,7 @@
         // outra sessão desde a última sincronização (instrução 20).
         const { data: existing, error: fetchErr } = await client
           .from("agents")
-          .select("id,updated_at")
+          .select("id,updated_at,data")
           .eq("id", meta.cloudId)
           .eq("user_id", user.id)
           .maybeSingle();
@@ -353,11 +353,14 @@
           return { ok: false, conflict: true };
         }
 
+        if (!meta.lastSyncedCloudUpdatedAt || meta.lastSyncedCloudUpdatedAt !== existing.updated_at) throw new Error("odc_stale_sheet");
+        if (existing.data?._odc_reserve_revision) payload.data._odc_reserve_revision = existing.data._odc_reserve_revision;
         const { data: updated, error: updErr } = await client
           .from("agents")
           .update(payload)
           .eq("id", meta.cloudId)
           .eq("user_id", user.id)
+          .eq("updated_at", existing.updated_at)
           .select("id,updated_at")
           .single();
         if (updErr) throw updErr;
@@ -1081,11 +1084,15 @@
     };
 
     try {
+      const {data: latest, error: latestError} = await client.from("agents").select("updated_at,data").eq("id",meta.cloudId).single();
+      if(latestError) throw latestError;
+      if(latest.data?._odc_reserve_revision) throw new Error("odc_resolve_using_cloud_then_reapply_edits");
       const { data: updated, error } = await client
         .from("agents")
         .update(payload)
         .eq("id", meta.cloudId)
         .eq("user_id", user.id)
+        .eq("updated_at", latest.updated_at)
         .select("id,updated_at")
         .single();
       if (error) throw error;
@@ -1350,6 +1357,7 @@
      10) EXPOSIÇÃO PÚBLICA
      ============================================================ */
   window.CRISSync = {
+    getRollCloudMeta: readCloudMeta,
     onLogin: onLogin,
     resetOnLogout: resetOnLogout,
     syncSheetToCloud: syncSheetToCloud,
