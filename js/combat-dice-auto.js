@@ -171,7 +171,9 @@
   }
 
   window.CombatDiceAuto = {
-    recompute: recomputeAll
+    recompute: recomputeAll,
+    tierDie: tierDie,
+    formulas: Object.freeze(Object.fromEntries(Object.entries(COMBAT_FORMULAS).map(function(entry) { return [entry[0], Object.freeze(entry[1].map(function(term) { return Array.isArray(term) ? Object.freeze(term.slice()) : term; }))]; })))
   };
 
   if (document.readyState === "loading") {
