@@ -73,6 +73,7 @@
   let cpdPublicCreatures = [];
   let cpdPendingPublish = new Set();
   let cpdCloudWarningShown = false;
+  let cpdLoadFailed = false;
   function allCpdCreatures(){
     const own=new Map(cpdMyCreatures.map(item=>[item.id,item]));
     const published=cpdPublicCreatures.map(item=>{
@@ -84,12 +85,19 @@
   }
   function findCpdCreature(id){ return allCpdCreatures().find(c => c.id === id) || null; }
   async function loadMyCpdCreatures(){
-    cpdMyCreatures = window.CRISCreatureSheets?.listCataloged
-      ? await window.CRISCreatureSheets.listCataloged() : [];
+    cpdLoadFailed=false;
+    try {
+      cpdMyCreatures = window.CRISCreatureSheets?.listCataloged
+        ? await window.CRISCreatureSheets.listCataloged() : [];
+    } catch(error) {
+      console.error("[Compêndio] Falha ao ler fichas locais:",error);
+      cpdMyCreatures=[];
+    }
     const cloud=window.CRISCreatureCatalog;
-    if(!cloud) return;
+    if(!cloud){cpdLoadFailed=true;return;}
     const first=await cloud.list();
     if(!first.ok){
+      cpdLoadFailed=true;
       cpdPublicCreatures=[];
       cpdPendingPublish=new Set();
       if(!cpdCloudWarningShown && window.CRISAuth?.client){
@@ -100,11 +108,13 @@
     }
     cpdCloudWarningShown=false;
     cpdPublicCreatures=first.items;
-    if(await cloud.reconcile(cpdMyCreatures,first.items)){
-      const refreshed=await cloud.list();
-      if(refreshed.ok) cpdPublicCreatures=refreshed.items;
-    }
-    cpdPendingPublish=new Set(await cloud.pendingPublishIds());
+    try {
+      if(await cloud.reconcile(cpdMyCreatures,first.items)){
+        const refreshed=await cloud.list();
+        if(refreshed.ok) cpdPublicCreatures=refreshed.items;
+      }
+      cpdPendingPublish=new Set(await cloud.pendingPublishIds());
+    } catch(error) { console.error("[Compêndio] Falha na sincronização de publicações:",error); }
   }
 
   /* ---------- navegação entre telas ----------
@@ -277,6 +287,16 @@
     const container = document.getElementById("cpd_grid");
     if(!container) return;
     container.innerHTML = "";
+    if(cpdLoadFailed){
+      const notice=document.createElement("div");
+      notice.className="cpd-empty";
+      notice.textContent="Não foi possível carregar o catálogo público. ";
+      const retry=document.createElement("button");
+      retry.className="cpd-card-btn"; retry.textContent="Tentar novamente";
+      retry.onclick=()=>showCompendioScreen();
+      notice.appendChild(retry); container.appendChild(notice);
+      if(!allCpdCreatures().length) return;
+    }
 
     const term = cpdSearchTerm.trim().toLowerCase();
 

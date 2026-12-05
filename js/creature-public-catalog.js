@@ -92,11 +92,21 @@
     const atStart=await user();
     try{
       const result=[];
+      // Busca IDs primeiro: evita uma resposta única com todas as imagens.
+      const ids=[];
       for(let from=0;;from+=500){
-        const {data,error}=await c.from(TABLE).select('id,owner_id,payload').order('id').range(from,from+499);
+        const {data,error}=await c.from(TABLE).select('id').order('id').range(from,from+499);
         if(error) throw error;
-        result.push(...(data||[]));
+        ids.push(...(data||[]).map(row=>row.id));
         if(!data || data.length<500) break;
+      }
+      for(let offset=0;offset<ids.length;offset+=3){
+        const rows=await Promise.all(ids.slice(offset,offset+3).map(async id=>{
+          const {data,error}=await c.from(TABLE).select('id,owner_id,payload').eq('id',id).maybeSingle();
+          if(error) throw error;
+          return data;
+        }));
+        result.push(...rows.filter(Boolean));
       }
       const atEnd=await user();
       if(atStart?.id!==atEnd?.id) return {ok:false,items:[]};
