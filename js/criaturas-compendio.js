@@ -283,6 +283,27 @@
     finally{if(button) button.disabled=false;}
   }
 
+  function buildCpdSection(dim, list){
+    const section = document.createElement("div");
+    section.className = "cpd-section" + (dim ? " cpd-dim-" + dim.key : "");
+    section.innerHTML = `
+      <div class="cpd-section-header">
+        <span class="cpd-section-dot"></span>
+        <h3>${dim ? esc(dim.label) : ""}</h3>
+        <span class="cpd-section-count">${list.length} registro(s)</span>
+      </div>
+    `;
+    const body = document.createElement("div");
+    body.className = "cpd-flat-grid";
+    if(list.length === 0){
+      body.innerHTML = '<div class="cpd-empty cpd-empty-inline">Nenhum registro catalogado nesta dimensão.</div>';
+    } else {
+      list.forEach(c => body.appendChild(buildCpdCard(c)));
+    }
+    section.appendChild(body);
+    return section;
+  }
+
   function renderCpdGrid(){
     const container = document.getElementById("cpd_grid");
     if(!container) return;
@@ -392,9 +413,10 @@
     const card = document.getElementById("secret_card_compendio");
     if(card) card.addEventListener("click", showCompendioScreen);
     document.getElementById("cpd_refresh")?.addEventListener("click",async e=>{
-      e.currentTarget.disabled=true;
+      const button = e.currentTarget;
+      button.disabled=true;
       try{await loadMyCpdCreatures();renderCpdGrid();}
-      finally{e.currentTarget.disabled=false;}
+      finally{button.disabled=false;}
     });
     document.addEventListener("visibilitychange",()=>{
       if(!document.hidden && document.getElementById("creature_compendio_screen")?.style.display==="block")
