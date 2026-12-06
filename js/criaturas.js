@@ -93,6 +93,13 @@
   const CR_INDEX_KEY = "criaturas:index";
   let creaturesIndex = [];
   let currentCreatureId = null;
+  let crPublicEditId = null;
+  let crPublicSaveBusy = false;
+  function setPublicEdit(id){
+    crPublicEditId = id;
+    const btn = document.getElementById("cr_btn_save");
+    if(btn) btn.textContent = id ? "Salvar e atualizar Compêndio" : (btn.dataset.privateLabel || btn.textContent);
+  }
   let crDirty = false;
   let crRevision = 0;
   let crAutosaveTimer = null;
@@ -366,6 +373,7 @@
     ids.forEach(id => { const el = document.getElementById(id); if(el) el.style.display = "none"; });
   }
   async function showCreatureListScreen(){
+    setPublicEdit(null);
     hideAllCreatureAndSecretScreens();
     document.getElementById("welcome_screen").style.display = "none";
     document.getElementById("creature_list_screen").style.display = "block";
@@ -380,6 +388,7 @@
     document.getElementById("creature_sheet_screen").style.display = "block";
   }
   function backToSecretFiles(){
+    setPublicEdit(null);
     window.CRISCreatureNav.open("minhas");
   }
 
@@ -400,6 +409,7 @@
       if(typeof flashIndicator === "function") flashIndicator("✕ Não foi possível criar a ficha: armazenamento indisponível.", true, 4200);
       return false;
     }
+    setPublicEdit(null);
     currentCreatureId = id;
     crDirty = false;
     buildAllCrGrids();
@@ -431,6 +441,7 @@
     // Uma abertura mais recente pode ter sido iniciada enquanto o storage
     // respondia. Nunca deixa uma resposta antiga trocar a ficha exibida.
     if(openSequence !== crOpenSequence) return false;
+    setPublicEdit(null);
     currentCreatureId = id;
     crDirty = false;
     crLoadedRawById.set(id, raw || "");
@@ -796,7 +807,26 @@
 
   async function editOwnedCatalogCreature(id){
     if(!await ownedCatalogSheet(id)) return false;
-    return openCreature(id);
+    const opened = await openCreature(id);
+    if(opened) setPublicEdit(id);
+    return opened;
+  }
+
+  async function savePublicEdit(){
+    if(crPublicSaveBusy) return;
+    const id = crPublicEditId;
+    if(!id || id !== currentCreatureId) return saveCreature(false);
+    crPublicSaveBusy = true;
+    try {
+      if(!await saveCreature(false)) return;
+      const data = await ownedCatalogSheet(id);
+      if(!data) throw new Error("Ficha original não está mais catalogada.");
+      const item = crCatalogEntry({id,nome:data.cr_nome},data);
+      const result = await window.CRISCreatureCatalog?.update(item.id,{nome:item.nome,tipo:item.tipo,dimensao:item.dimensao,imagem:item.imagem,descricao:item.descricao,ficha:item.ficha});
+      if(!result?.ok) throw new Error("Ficha privada salva, mas a publicação não foi atualizada. Confira a conexão e a autoria e tente novamente.");
+      window.flashIndicator?.("✓ Ficha e publicação atualizadas!",false,4000);
+    } catch(e){ window.flashIndicator?.(e.message,true,5500); }
+    finally { crPublicSaveBusy = false; }
   }
 
   async function updateOwnedCatalogImage(id, image){
@@ -1130,7 +1160,7 @@
 
     // Salvar
     const btnSave = document.getElementById("cr_btn_save");
-    if(btnSave) btnSave.addEventListener("click", () => saveCreature(false));
+    if(btnSave){ btnSave.dataset.privateLabel = btnSave.textContent; btnSave.addEventListener("click", savePublicEdit); }
 
     const catalogModal = document.getElementById("cr_catalog_modal");
     const closeCatalog = () => { if(catalogModal) catalogModal.style.display = "none"; };

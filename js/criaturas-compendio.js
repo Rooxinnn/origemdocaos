@@ -79,7 +79,7 @@
     const published=cpdPublicCreatures.map(item=>{
       const mine=own.get(item.id);
       own.delete(item.id);
-      return mine ? {...(cpdPendingPublish.has(item.id)?mine:item),sourceSheetId:mine.sourceSheetId,isOwner:true} : item;
+      return mine && item.isOwner ? {...(cpdPendingPublish.has(item.id)?mine:item),sourceSheetId:mine.sourceSheetId,isOwner:true} : item;
     });
     return [...CPD_CREATURES,...published,...own.values()].map(item => item.ficha && window.CRISCreatureAuto ? {...item,ficha:window.CRISCreatureAuto.normalizeCatalog(item.ficha)} : item);
   }
