@@ -390,6 +390,7 @@
       }
     }
 
+    window.ODCFullArt?.attach(photo?.parentElement,c.imagemOriginal,c.imagem,c.nome);
     const regScreen = document.getElementById("creature_registro_screen");
     if(regScreen){
       regScreen.className = regScreen.className.replace(/\bcpd-dim-\S+/g, "").trim();

@@ -746,6 +746,7 @@
       dimensao:data.cr_catalogo_dimensao,
       tipo:crText(data.cr_catalogo_tipo).trim() || crText(data.cr_raca).trim(),
       imagem:crText(data.cr_foto) || null,
+      imagemOriginal:crText(data.cr_foto_original),
       descricao:crText(data.cr_catalogo_descricao) || interpreted.descricao.aparencia || null,
       sheetData:data,
       ficha:{
@@ -814,6 +815,7 @@
 
   async function savePublicEdit(){
     if(crPublicSaveBusy) return;
+    if(window.ODCFullArt?.busy("cr_foto_original")){window.flashIndicator?.("Aguarde o envio da imagem completa e salve novamente.",true,3500);return;}
     const id = crPublicEditId;
     if(!id || id !== currentCreatureId) return saveCreature(false);
     crPublicSaveBusy = true;
@@ -822,7 +824,7 @@
       const data = await ownedCatalogSheet(id);
       if(!data) throw new Error("Ficha original não está mais catalogada.");
       const item = crCatalogEntry({id,nome:data.cr_nome},data);
-      const result = await window.CRISCreatureCatalog?.update(item.id,{nome:item.nome,tipo:item.tipo,dimensao:item.dimensao,imagem:item.imagem,descricao:item.descricao,ficha:item.ficha});
+      const result = await window.CRISCreatureCatalog?.update(item.id,{nome:item.nome,tipo:item.tipo,dimensao:item.dimensao,imagem:item.imagem,imagemOriginal:item.imagemOriginal,descricao:item.descricao,ficha:item.ficha});
       if(!result?.ok) throw new Error("Ficha privada salva, mas a publicação não foi atualizada. Confira a conexão e a autoria e tente novamente.");
       window.flashIndicator?.("✓ Ficha e publicação atualizadas!",false,4000);
     } catch(e){ window.flashIndicator?.(e.message,true,5500); }
@@ -835,10 +837,13 @@
     const data = await ownedCatalogSheet(id);
     if(!data) return false;
     data.cr_foto = image;
+    data.cr_foto_original = "";
     if(!await crStorageSet(crSheetKey(id), JSON.stringify(data))) return false;
     if(currentCreatureId === id){
       const field = document.getElementById("cr_foto");
       if(field) field.value = image;
+      const original=document.getElementById("cr_foto_original");if(original)original.value="";
+      window.ODCFullArt.begin("cr_foto_original");
       applyPhotoFromField();
     }
     if(window.CRISCreaturesSync?.syncCreatureToCloud){
@@ -975,6 +980,7 @@
           if(field){ data[field[0]] = crText(value); data[field[0] + "_atual"] = crText(value); }
         }));
     }
+    data.cr_foto_original=await window.ODCFullArt.grant(c.imagemOriginal||data.cr_foto_original);
     addCatalogPowersToSheetCards(data,f);
     data.cr_nome = crText(c.nome) || "Criatura sem nome";
     data.cr_catalogado = "";
@@ -1103,10 +1109,16 @@
     const foto = document.getElementById("cr_foto");
     if(!box || !input || !foto) return;
     box.addEventListener("click", () => input.click());
-    input.addEventListener("change", () => {
+    input.addEventListener("change", async () => {
       const file = input.files && input.files[0];
       input.value = "";
       if(!file) return;
+      if(!window.ODCFullArt.acceptable(file)){alert("Use PNG, JPEG ou WebP de até 20 MB.");return;}
+    const sheet=currentCreatureId;
+    const token=window.ODCFullArt.begin("cr_foto_original");
+    const still=()=>!!sheet && currentCreatureId===sheet && window.ODCFullArt.isCurrent("cr_foto_original",token);
+    try{await window.ODCFullArt.preflight(file);}catch(e){if(still())alert(e.message);return;}
+    if(!still())return;
       if (window.CRISImageCropper && typeof window.CRISImageCropper.open === "function") {
         window.CRISImageCropper.open({
           file: file,
@@ -1116,18 +1128,14 @@
           mimeType: "image/jpeg",
           quality: 0.85,
           onConfirm: function (result) {
-            foto.value = result.dataUrl;
-            applyPhotoFromField();
-            markCrDirty();
+            window.ODCFullArt.commit(file,"cr_foto_original",still,()=>{foto.value=result.dataUrl;applyPhotoFromField();markCrDirty();},token);
           }
         });
         return;
       }
       const reader = new FileReader();
       reader.onload = () => {
-        foto.value = reader.result;
-        applyPhotoFromField();
-        markCrDirty();
+        window.ODCFullArt.commit(file,"cr_foto_original",still,()=>{foto.value=reader.result;applyPhotoFromField();markCrDirty();},token);
       };
       reader.readAsDataURL(file);
     });

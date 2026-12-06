@@ -38,7 +38,7 @@
       (/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(item.imagem) || /^https:\/\//i.test(item.imagem))
       ? item.imagem : null;
     const payload={id:item.id,nome:item.nome,dimensao:item.dimensao,tipo:item.tipo,
-      imagem:safeImage,descricao:item.descricao,ficha:item.ficha};
+      imagem:safeImage,imagemOriginal:item.imagemOriginal||null,descricao:item.descricao,ficha:item.ficha};
     try{
       const {error}=await client().from(TABLE).upsert({id:item.id,owner_id:owner.id,
         payload,updated_at:new Date().toISOString()},{onConflict:'id'});
@@ -56,7 +56,7 @@
     const owner=await user();
     if(!owner || !client()) return {ok:false,offline:true};
     if(typeof id!=='string' || !id.startsWith('minha:') || !patch || typeof patch!=='object') return {ok:false};
-    const allowed=['nome','dimensao','tipo','imagem','descricao','ficha'],clean={};
+    const allowed=['nome','dimensao','tipo','imagem','imagemOriginal','descricao','ficha'],clean={};
     for(const key of allowed) if(Object.prototype.hasOwnProperty.call(patch,key)) clean[key]=patch[key];
     if(!Object.keys(clean).length) return {ok:false};
     try{
@@ -128,7 +128,7 @@
           (/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(p.imagem) || /^https:\/\//i.test(p.imagem))
           ? p.imagem : null;
         return {id:row.id,nome:String(p.nome||'Criatura sem nome'),dimensao:p.dimensao,
-          tipo:p.tipo,imagem:image,descricao:p.descricao,ficha:p.ficha,
+          tipo:p.tipo,imagem:image,imagemOriginal:p.imagemOriginal,descricao:p.descricao,ficha:p.ficha,
           ownerId:row.owner_id,isOwner:row.owner_id===atStart?.id};
       }).filter(item=>validSheet(item.ficha) && typeof item.id==='string' && item.id.startsWith('minha:'))};
     }catch(error){console.error('[Compêndio] Falha ao carregar catálogo público:',error);

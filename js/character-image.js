@@ -142,8 +142,14 @@
   // editor não estiver disponível por algum motivo, cai de volta no
   // comportamento anterior (redimensiona sozinho, sem crop manual),
   // para nunca deixar a função de trocar imagem indisponível.
-  function handleFileChosen(file) {
+  async function handleFileChosen(file) {
     if (!file) return;
+    if(!window.ODCFullArt.acceptable(file)){alert("Use PNG, JPEG ou WebP de até 20 MB.");return;}
+    const sheet=currentAgentId;
+    const token=window.ODCFullArt.begin("foto_original");
+    const still=()=>!!sheet && currentAgentId===sheet && window.ODCFullArt.isCurrent("foto_original",token);
+    try{await window.ODCFullArt.preflight(file);}catch(e){if(still())alert(e.message);return;}
+    if(!still())return;
     if (!isAcceptedFile(file)) {
       alert("Selecione um arquivo de imagem PNG, JPG ou WebP.");
       return;
@@ -157,17 +163,13 @@
         mimeType: "image/jpeg",
         quality: JPEG_QUALITY,
         onConfirm: function (result) {
-          setCurrentValue(result.dataUrl);
-          updateEditorPreview(result.dataUrl);
-          editorState.lastValue = result.dataUrl;
+          window.ODCFullArt.commit(file,"foto_original",still,()=>{setCurrentValue(result.dataUrl);updateEditorPreview(result.dataUrl);editorState.lastValue=result.dataUrl;},token);
         }
       });
       return;
     }
     resizeImageFile(file).then(function (dataUrl) {
-      setCurrentValue(dataUrl);
-      updateEditorPreview(dataUrl);
-      editorState.lastValue = dataUrl;
+      window.ODCFullArt.commit(file,"foto_original",still,()=>{setCurrentValue(dataUrl);updateEditorPreview(dataUrl);editorState.lastValue=dataUrl;},token);
     }).catch(function () {
       alert("Não foi possível carregar essa imagem. Tente outro arquivo.");
     });
@@ -207,6 +209,8 @@
     removeBtn.textContent = "Remover";
     removeBtn.style.display = "none";
     removeBtn.addEventListener("click", function () {
+      window.ODCFullArt.begin("foto_original");
+      document.getElementById("foto_original").value="";
       setCurrentValue("");
       updateEditorPreview("");
       editorState.lastValue = "";

@@ -308,6 +308,7 @@
     const photo = document.getElementById("crf_photo");
     const fallback = document.getElementById("crf_photo_fallback");
     if(!photo || !fallback) return;
+    window.ODCFullArt?.attach(photo.parentElement,c.imagemOriginal,c.imagem,c.nome);
     if(c.imagem){
       photo.onerror = () => { photo.style.display = "none"; fallback.style.display = "flex"; };
       photo.src = c.imagem;
