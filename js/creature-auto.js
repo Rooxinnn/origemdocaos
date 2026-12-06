@@ -5,6 +5,8 @@
 
   const LEVEL_BUDGET = {1:40,2:65,3:85,4:100,5:120,6:180,7:230,8:280,9:350,10:450};
   const COMBAT = {
+    cr_atk_n:["cr_atr_forca_fisica","cr_atr_agilidade","cr_tal_combate"],
+    cr_def_n:["cr_atr_forca_fisica","cr_atr_agilidade","cr_atr_resistencia"],
     cr_atk_ab:["cr_tal_combate","cr_per_armas_brancas","cr_atr_forca_fisica"],
     cr_atk_af:["cr_tal_combate","cr_per_armas_fogo","cr_tal_mirar"],
     cr_atk_c:["cr_tal_combate","cr_hab_sentido_paranormal","cr_atr_ocultismo"],
@@ -92,8 +94,9 @@
     ).join("") : '<div class="cr-auto-note">Nenhuma habilidade em 50 desbloqueada.</div>';
     return unlocked;
   }
-  function formula(id, unlocked){
-    const dice = COMBAT[id].map(skill => tierDie(number(el(skill)?.value) || 0)).filter(Boolean).sort((a,b) => a-b);
+  const forced = new Set(["cr_atk_n", "cr_def_n"]);
+  function formulaFrom(id, read, unlocked = new Set()){
+    const dice = COMBAT[id].map(skill => tierDie(number(read(skill)) || 0)).filter(Boolean).sort((a,b) => a-b);
     if(!dice.length) return "";
     const grouped = [];
     dice.forEach(die => {
@@ -105,6 +108,20 @@
     const bonus = id === "cr_desv_o" ? 5 : 0;
     const occultBonus = unlocked.has("cr_atr_ocultismo") && ["cr_atk_c","cr_def_c","cr_desv_o"].includes(id) ? 5 : 0;
     return value + (bonus + occultBonus ? "+" + (bonus + occultBonus) : "");
+  }
+  function formula(id, unlocked){ return formulaFrom(id, skill => el(skill)?.value, unlocked); }
+  function normalizeCatalog(f){
+    if(!f || typeof f !== "object") return f;
+    const values = new Map();
+    for(const group of [f.atributos,f.talentos]) for(const pair of Array.isArray(group)?group:[]) if(Array.isArray(pair)) values.set(normalize(pair[0]),pair[1]);
+    const names = {cr_atr_forca_fisica:"forca fisica",cr_atr_agilidade:"agilidade",cr_tal_combate:"combate",cr_atr_resistencia:"resistencia"};
+    const rows = Array.isArray(f.combate?.valores)?f.combate.valores.slice():[];
+    for(const [label,id] of [["ATK N","cr_atk_n"],["DEF N","cr_def_n"]]){
+      const next = formulaFrom(id, key => values.get(names[key])) || "—";
+      const index = rows.findIndex(row => Array.isArray(row) && row[0] === label);
+      if(index < 0) rows.push([label,next]); else rows[index] = [label,next];
+    }
+    return {...f,combate:{...f.combate,valores:rows}};
   }
   function comparable(s){
     const text = String(s || "").replace(/\s+/g, "").toLowerCase();
@@ -124,6 +141,12 @@
       if(!input) return;
       if(input.value === "") manualCombat.delete(id);
       const next = formula(id, unlocked);
+      if(forced.has(id)){
+        input.readOnly = true;
+        input.title = "Calculado automaticamente pelos atributos máximos.";
+        if(input.value !== next){ input.value = next; input.dispatchEvent(new Event("input", {bubbles:true})); }
+        return;
+      }
       const autoOwned = !manualCombat.has(id) && (input.value === "" ||
         (Object.prototype.hasOwnProperty.call(generated,id) && input.value === generated[id]) ||
         (next && comparable(input.value) === comparable(next)));
@@ -153,7 +176,13 @@
       (spent > budget ? " — excede " + (spent - budget) + " ponto(s); confira a ficha." : " — restam " + (budget-spent) + ".") :
       "Pontos distribuídos: " + spent + ". Informe um nível de 1 a 10 para ver a reserva disponível.";
   }
+  let refreshing = false;
   function refresh(){
+    if(refreshing) return;
+    refreshing = true;
+    try { refreshInternal(); } finally { refreshing = false; }
+  }
+  function refreshInternal(){
     const id = window.CRISCreatureSheets?.getCurrentId?.();
     if(!id) return;
     if(id !== lastCreatureId){
@@ -243,7 +272,7 @@
     refresh();
     (window.CRISPerformance ? window.CRISPerformance.every : window.setInterval.bind(window))(refresh, 400); // cobre criação, importação e abertura sem reescrever o fluxo de armazenamento
   }
-  window.CRISCreatureAuto = { tierDie, fiftyIndex, formula, refresh };
+  window.CRISCreatureAuto = { tierDie, fiftyIndex, formula, formulaFrom, normalizeCatalog, refresh };
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 })();

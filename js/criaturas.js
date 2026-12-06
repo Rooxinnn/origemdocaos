@@ -743,7 +743,7 @@
         pontos:{vida:pair("cr_hp_atual","cr_hp_max"),sanidade:pair("cr_san_atual","cr_san_max"),
           protecao:pair("cr_protecao_atual","cr_protecao_max"),resistenciaNatural:crText(data.cr_res_n),
           pb:pair("cr_pb_atual","cr_pb_max")},
-        combate:{movs:crText(data.cr_movs),valores:combatFields.map(([label,id]) => [label,crText(data[id]) || "—"])},
+        combate:{movs:crText(data.cr_movs),valores:combatFields.map(([label,id]) => [label,(id === "cr_atk_n" || id === "cr_def_n") && window.CRISCreatureAuto ? (window.CRISCreatureAuto.formulaFrom(id,key=>data[key]) || "—") : (crText(data[id]) || "—")])},
         habilidades:skills(CR_HABILIDADES),talentos:skills(CR_TALENTOS),
         atributos:skills(CR_ATRIBUTOS),pericias:skills(CR_PERICIAS),
         sentidos:interpreted.sentidos || null,

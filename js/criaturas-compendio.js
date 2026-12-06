@@ -81,7 +81,7 @@
       own.delete(item.id);
       return mine ? {...(cpdPendingPublish.has(item.id)?mine:item),sourceSheetId:mine.sourceSheetId,isOwner:true} : item;
     });
-    return [...CPD_CREATURES,...published,...own.values()];
+    return [...CPD_CREATURES,...published,...own.values()].map(item => item.ficha && window.CRISCreatureAuto ? {...item,ficha:window.CRISCreatureAuto.normalizeCatalog(item.ficha)} : item);
   }
   function findCpdCreature(id){ return allCpdCreatures().find(c => c.id === id) || null; }
   async function loadMyCpdCreatures(){
