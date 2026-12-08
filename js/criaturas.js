@@ -352,7 +352,10 @@
       const card = document.createElement("div");
       card.className = "sheet-card";
       card.innerHTML = `
-        <div class="sheet-card-name">${esc(entry.nome || "Criatura sem nome")}</div>
+        <div class="cimg-card-head">
+          <div class="cimg-card-thumb is-empty" aria-hidden="true"></div>
+          <div class="sheet-card-name">${esc(entry.nome || "Criatura sem nome")}</div>
+        </div>
         <div class="cr-list-tag">Criatura</div>
         <div class="sheet-card-actions">
           <button data-cr-open="${esc(entry.id)}">Abrir</button>
@@ -361,6 +364,21 @@
         </div>
       `;
       list.appendChild(card);
+      // Reutiliza a miniatura da ficha, sem gravar ou baixar a arte original.
+      const thumb = card.querySelector(".cimg-card-thumb");
+      Promise.resolve().then(() => storageGet(crSheetKey(entry.id))).then(raw => {
+        if(!raw || !card.isConnected) return;
+        const foto = JSON.parse(raw)?.cr_foto;
+        if(typeof foto !== "string" || !/^data:image\/(?:jpeg|png|webp|gif);base64,/i.test(foto)) return;
+        const img = document.createElement("img");
+        img.alt = "";
+        img.loading = "lazy";
+        img.decoding = "async";
+        img.addEventListener("load", () => thumb.classList.remove("is-empty"), {once:true});
+        img.addEventListener("error", () => img.remove(), {once:true});
+        thumb.appendChild(img);
+        img.src = foto;
+      }).catch(() => {});
     });
     list.querySelectorAll("[data-cr-open]").forEach(b => b.addEventListener("click", () => openCreature(b.dataset.crOpen)));
     list.querySelectorAll("[data-cr-dup]").forEach(b => b.addEventListener("click", () => duplicateCreature(b.dataset.crDup)));
