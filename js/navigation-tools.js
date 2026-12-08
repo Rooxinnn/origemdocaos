@@ -156,7 +156,7 @@
     renderFavorites(); decorateCompendium();
     root.addEventListener("click", event => {
       const card = event.target.closest(".compendio-card, .cx-card, .sks-card");
-      if (card && !event.target.closest(".oc-card-tools")) {
+      if (card && !event.target.closest(".oc-card-tools, button, a, input, select, textarea, label, [role=button], [data-sks-toggle]")) {
         event.preventDefault(); event.stopImmediatePropagation(); openReader(cardItem(card));
       }
       setTimeout(decorateCompendium, 0);
