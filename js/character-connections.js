@@ -697,6 +697,25 @@
     return c.dl || "";
   }
 
+  // A ficha continua salvando as referências exatamente na ordem em que
+  // foram adicionadas. Esta prioridade existe apenas para a apresentação:
+  // mantém cada Dimensão junta, depois Personalizadas e, por fim, as
+  // categorias Especiais. Empates preservam a ordem original da ficha.
+  var DISPLAY_DIM_ORDER = [
+    "infernal", "arkanjerial", "terrena", "carnical", "sombria",
+    "perdicao", "limbica", "tecnica", "personalizada", "especial", "superior"
+  ];
+  function orderedConnRefs(refs){
+    return refs.map(function(ref, index){
+      var connection = findConnByRef(ref);
+      var dimension = connection ? connection.d : "";
+      var priority = DISPLAY_DIM_ORDER.indexOf(dimension);
+      return { ref:ref, index:index, priority:priority === -1 ? 99 : priority };
+    }).sort(function(a,b){
+      return a.priority - b.priority || a.index - b.index;
+    }).map(function(item){ return item.ref; });
+  }
+
   /* ==========================================================
      PARANORMAL → "MINHAS CONEXÕES"
      Painel principal da aba #tab-paranormal. O antigo formulario manual
@@ -731,7 +750,7 @@
     var list = document.getElementById("cconn_list");
     if(!list) return;
 
-    var refs = getConnRefs();
+    var refs = orderedConnRefs(getConnRefs());
     if(refs.length === 0){
       list.innerHTML = '<div class="empty-state">Nenhuma Conexão adicionada a esta ficha ainda.</div>';
       return;
@@ -812,7 +831,7 @@
     var grid = document.getElementById("cconn_agente_grid");
     if(!grid) return;
 
-    var refs = getConnRefs();
+    var refs = orderedConnRefs(getConnRefs());
     if(refs.length === 0){
       grid.innerHTML = '<div class="empty-state">Nenhuma Conexão vinculada. Adicione em Paranormal → Minhas Conexões.</div>';
       return;
