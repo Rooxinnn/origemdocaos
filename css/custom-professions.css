@@ -43,7 +43,10 @@
 .custom-profession-skills-head{display:flex;justify-content:space-between;gap:10px;margin-bottom:8px;font-family:'Oswald',sans-serif;text-transform:uppercase;letter-spacing:.08em;font-size:11px;color:var(--paper);}
 .custom-profession-skills-head small{color:var(--amber);font-size:10px;}
 #custom_profession_skills_list{display:flex;flex-wrap:wrap;gap:7px;}
+.custom-profession-skill-entry{display:inline-flex;align-items:stretch;}
 .custom-profession-skill-chip{padding:7px 10px;font-size:10.5px;color:var(--paper);border-color:var(--amber);background:rgba(184,121,26,.08);}
 .custom-profession-skill-chip:hover{color:var(--amber-bright);border-color:var(--amber-bright);}
+.custom-profession-skill-remove{min-width:27px;padding:4px 7px;margin-left:3px;border-color:var(--line);color:var(--sigil);background:rgba(0,0,0,.15);font-size:16px;line-height:1;}
+.custom-profession-skill-remove:hover{border-color:#d57670;color:#e78a82;}
 .custom-profession-skills-empty{color:var(--sigil);font-size:10.5px;font-style:italic;}
 @media(max-width:640px){.cpp-card{flex-direction:column;}.cpp-card-actions{flex-direction:row;border-left:0;border-top:1px solid var(--line);justify-content:flex-end;}.cpp-item-row{grid-template-columns:1fr 54px 64px;}.cpp-item-row [data-cpp-item-desc]{grid-column:1 / -2;}.cpp-skill-choices{grid-template-columns:1fr;}.cpp-editor-box{padding:15px;}.cpp-topline p{font-size:10px;}}
