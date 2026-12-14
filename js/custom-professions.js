@@ -11,6 +11,7 @@
   var TAG_PROF = "oc:custom_profession:v1";
   var TAG_SKILL = "oc:custom_skill:v1";
   var PREFIX = "[ODC-CUSTOM-V1]";
+  var MANUAL_SOURCE = "manual";
   var library = { professions: [], skills: [] };
   var idCounter = 0;
 
@@ -119,28 +120,72 @@
   }
   function sheetSkills(){ try{ var v=JSON.parse((field()||{}).value||"[]"); return Array.isArray(v)?v:[]; }catch(_){ return []; } }
   function setSheetSkills(v){ var el=field(); if(el) el.value=JSON.stringify(v); }
+  function sourcesOf(skill){
+    var sources=Array.isArray(skill && skill.sources) ? skill.sources.slice() : [];
+    if(skill && skill.source && sources.indexOf(skill.source)===-1) sources.push(skill.source);
+    return sources.filter(Boolean);
+  }
+  function addSource(skill,source){
+    var sources=sourcesOf(skill);
+    if(source && sources.indexOf(source)===-1) sources.push(source);
+    skill.sources=sources;
+    skill.source=sources[0]||""; // compatibilidade com fichas já existentes
+    return skill;
+  }
+  function markSheetChanged(){ if(typeof isForeignSheetOpen==="function" && isForeignSheetOpen()) return false; if(typeof markAgentDirty==="function") markAgentDirty(); return true; }
   function ensureSheetPanel(){
     if(document.getElementById("custom_profession_skills_panel")) return;
     var textarea=document.getElementById("itens"); if(!textarea) return;
     var parent=textarea.closest(".panel"); if(!parent) return;
     var panel=document.createElement("div"); panel.id="custom_profession_skills_panel"; panel.className="custom-profession-skills";
-    panel.innerHTML='<div class="custom-profession-skills-head"><span>Skills da Profissão</span><small id="custom_profession_skills_count"></small></div><div id="custom_profession_skills_list"></div>';
+    panel.innerHTML='<div class="custom-profession-skills-head"><span>Skills Personalizadas</span><small id="custom_profession_skills_count"></small></div><div id="custom_profession_skills_list"></div>';
     parent.insertAdjacentElement("afterend",panel);
   }
   function renderAgentSkills(){
     ensureSheetPanel(); var list=document.getElementById("custom_profession_skills_list"),count=document.getElementById("custom_profession_skills_count"); if(!list) return;
     var skills=sheetSkills(); if(count) count.textContent=skills.length?skills.length+" ativa"+(skills.length===1?"":"s"):"";
-    if(!skills.length){ list.innerHTML='<span class="custom-profession-skills-empty">Nenhuma skill concedida pela profissão atual.</span>'; return; }
-    list.innerHTML=skills.map(function(s,i){ return '<button type="button" class="custom-profession-skill-chip" data-cps-open="'+i+'">'+esc(s.nome)+'</button>'; }).join("");
+    if(!skills.length){ list.innerHTML='<span class="custom-profession-skills-empty">Nenhuma skill personalizada adicionada a esta ficha.</span>'; return; }
+    list.innerHTML=skills.map(function(s,i){
+      var removable=sourcesOf(s).indexOf(MANUAL_SOURCE)!==-1;
+      return '<span class="custom-profession-skill-entry"><button type="button" class="custom-profession-skill-chip" data-cps-open="'+i+'">'+esc(s.nome)+'</button>'+(removable?'<button type="button" class="custom-profession-skill-remove" data-cps-remove="'+i+'" title="Remover da ficha" aria-label="Remover '+esc(s.nome)+' da ficha">×</button>':'')+'</span>';
+    }).join("");
     list.querySelectorAll("[data-cps-open]").forEach(function(b){ b.addEventListener("click",function(){ openSkillDetail(sheetSkills()[parseInt(b.dataset.cpsOpen,10)]); }); });
+    list.querySelectorAll("[data-cps-remove]").forEach(function(b){ b.addEventListener("click",function(){ removeManualSkill(parseInt(b.dataset.cpsRemove,10)); }); });
   }
   function addGrantedSkills(skills,source){
     var current=sheetSkills(); (skills||[]).forEach(function(s){
-      if(!s||!s.id||current.some(function(x){ return x.id===s.id; })) return;
-      current.push({id:s.id,nome:s.nome,descricao:s.descricao||"",tipo:s.tipo||"Skill Personalizada",source:source||""});
-    }); setSheetSkills(current); renderAgentSkills();
+      if(!s||!s.id) return;
+      var existing=current.find(function(x){ return x.id===s.id; });
+      if(existing){ existing.nome=s.nome||existing.nome; existing.descricao=s.descricao||existing.descricao; existing.tipo=s.tipo||existing.tipo; addSource(existing,source); return; }
+      current.push(addSource({id:s.id,nome:s.nome,descricao:s.descricao||"",tipo:s.tipo||"Skill Personalizada"},source));
+    }); setSheetSkills(current); renderAgentSkills(); markSheetChanged();
   }
-  function removeGrantedSkills(ids){ var set={}; (ids||[]).forEach(function(id){set[id]=true;}); setSheetSkills(sheetSkills().filter(function(s){return !set[s.id];})); renderAgentSkills(); }
+  function removeGrantedSkills(ids){
+    var set={}; (ids||[]).forEach(function(id){set[id]=true;});
+    var kept=[];
+    sheetSkills().forEach(function(s){
+      if(!set[s.id]){ kept.push(s); return; }
+      var sources=sourcesOf(s).filter(function(source){ return source===MANUAL_SOURCE; });
+      if(sources.length){ s.sources=sources; s.source=MANUAL_SOURCE; kept.push(s); }
+    });
+    setSheetSkills(kept); renderAgentSkills(); markSheetChanged();
+  }
+  function addManualSkill(skill){
+    if(!skill || !skill.id || !markSheetChanged()) return false;
+    var current=sheetSkills(), existing=current.find(function(x){ return x.id===skill.id; });
+    if(existing){ existing.nome=skill.nome||existing.nome; existing.descricao=skill.descricao||existing.descricao; existing.tipo=skill.tipo||existing.tipo; addSource(existing,MANUAL_SOURCE); }
+    else current.push(addSource({id:skill.id,nome:skill.nome,descricao:skill.descricao||"",tipo:skill.tipo||"Skill Personalizada"},MANUAL_SOURCE));
+    setSheetSkills(current); renderAgentSkills(); return true;
+  }
+  function removeManualSkill(index){
+    if(!markSheetChanged()) return;
+    var current=sheetSkills(), skill=current[index]; if(!skill) return;
+    var sources=sourcesOf(skill).filter(function(source){ return source!==MANUAL_SOURCE; });
+    if(sources.length){ skill.sources=sources; skill.source=sources[0]; }
+    else current.splice(index,1);
+    setSheetSkills(current); renderAgentSkills(); renderLibrary();
+  }
+  function isOnSheet(skill){ return !!(skill && sheetSkills().some(function(x){ return x.id===skill.id && sourcesOf(x).indexOf(MANUAL_SOURCE)!==-1; })); }
   function ensureSkillModal(){
     if(document.getElementById("custom_skill_detail_modal")) return;
     var m=document.createElement("div"); m.id="custom_skill_detail_modal"; m.className="modal-overlay";
@@ -155,7 +200,7 @@
     var row=document.querySelector("#tab-compendio .subtab-row"),panel=document.querySelector("#tab-compendio .panel"); if(!row||!panel) return;
     var button=document.createElement("button"); button.type="button"; button.className="subtab-btn"; button.textContent="Conteúdo Próprio"; row.appendChild(button);
     var tab=document.createElement("div"); tab.id="sub-comp-custom-content"; tab.className="subtab-panel cpp-panel";
-    tab.innerHTML='<div class="cpp-topline"><div><h3>Profissões e Skills Próprias</h3><p>Biblioteca privada da sua conta. Aplique uma profissão na ficha como faria com uma profissão oficial.</p></div></div><div class="cpp-switch"><button type="button" data-cpp-view="professions" class="active">Profissões</button><button type="button" data-cpp-view="skills">Skills</button></div><div id="cpp_actions"></div><div id="cpp_list"></div>';
+    tab.innerHTML='<div class="cpp-topline"><div><h3>Profissões e Skills Próprias</h3><p>Biblioteca privada da sua conta. Profissões são aplicadas na ficha; Skills podem ser adicionadas diretamente a ela.</p></div></div><div class="cpp-switch"><button type="button" data-cpp-view="professions" class="active">Profissões</button><button type="button" data-cpp-view="skills">Skills</button></div><div id="cpp_actions"></div><div id="cpp_list"></div>';
     panel.appendChild(tab);
     button.addEventListener("click",function(){ document.querySelectorAll(".subtab-btn").forEach(function(x){x.classList.remove("active");});document.querySelectorAll(".subtab-panel").forEach(function(x){x.classList.remove("active");});button.classList.add("active");tab.classList.add("active");renderLibrary(); });
     tab.querySelectorAll("[data-cpp-view]").forEach(function(b){b.addEventListener("click",function(){tab.dataset.view=b.dataset.cppView;tab.querySelectorAll("[data-cpp-view]").forEach(function(x){x.classList.toggle("active",x===b);});renderLibrary();});});
@@ -169,10 +214,18 @@
     if(!rows.length){list.innerHTML='<div class="empty-state">Nenhuma '+(view==="professions"?"profissão":"skill")+' personalizada criada ainda.</div>';return;}
     list.innerHTML=rows.map(function(x){
       var meta=view==="professions" ? x.pontos.length+" bônus · "+x.itens.length+" itens · "+x.skills.length+" skills" : (x.tipo||"Skill Personalizada");
-      return '<article class="cpp-card"><div class="cpp-card-main" data-cpp-detail="'+esc(x.id)+'"><h4>'+esc(x.nome)+'</h4><span>'+esc(meta)+'</span><p>'+esc(view==="professions"?(x.descricao||"Sem descrição."):(x.descricao||"Sem descrição."))+'</p></div><div class="cpp-card-actions"><button type="button" data-cpp-edit="'+esc(x.id)+'">Editar</button><button type="button" data-cpp-del="'+esc(x.id)+'">Excluir</button></div></article>';
+      var sheetAction=view==="skills" ? '<button type="button" data-cpp-sheet="'+esc(x.id)+'">'+(isOnSheet(x)?"Remover da ficha":"Adicionar à ficha")+'</button>' : "";
+      return '<article class="cpp-card"><div class="cpp-card-main" data-cpp-detail="'+esc(x.id)+'"><h4>'+esc(x.nome)+'</h4><span>'+esc(meta)+'</span><p>'+esc(view==="professions"?(x.descricao||"Sem descrição."):(x.descricao||"Sem descrição."))+'</p></div><div class="cpp-card-actions">'+sheetAction+'<button type="button" data-cpp-edit="'+esc(x.id)+'">Editar</button><button type="button" data-cpp-del="'+esc(x.id)+'">Excluir</button></div></article>';
     }).join("");
     list.querySelectorAll("[data-cpp-detail]").forEach(function(b){b.addEventListener("click",function(){var x=find(view==="professions"?"profession":"skill",b.dataset.cppDetail);if(view==="skills")openSkillDetail(x);else openProfessionDetail(x);});});
     list.querySelectorAll("[data-cpp-edit]").forEach(function(b){b.addEventListener("click",function(){openEditor(view,find(view==="professions"?"profession":"skill",b.dataset.cppEdit));});});
+    list.querySelectorAll("[data-cpp-sheet]").forEach(function(b){b.addEventListener("click",function(){
+      var skill=find("skill",b.dataset.cppSheet); if(!skill) return;
+      if(isOnSheet(skill)){
+        var index=sheetSkills().findIndex(function(x){ return x.id===skill.id; });
+        removeManualSkill(index);
+      }else if(addManualSkill(skill)) renderLibrary();
+    });});
     list.querySelectorAll("[data-cpp-del]").forEach(function(b){b.addEventListener("click",async function(){var x=find(view==="professions"?"profession":"skill",b.dataset.cppDel);if(!x||!confirm('Excluir "'+x.nome+'"? Fichas que já receberam esta profissão continuarão preservadas.'))return;await deleteItem(view==="professions"?"profession":"skill",x.id);});});
   }
   function openProfessionDetail(p){ if(!p) return; ensureSkillModal(); document.getElementById("cpp_detail_type").textContent="Profissão Personalizada";document.getElementById("cpp_detail_title").textContent=p.nome;document.getElementById("cpp_detail_desc").textContent=buildDescription(p)||"Sem benefícios cadastrados.";document.getElementById("custom_skill_detail_modal").style.display="flex"; }
@@ -197,6 +250,6 @@
   }
   function init(){ field(); ensureSheetPanel(); load(); wrapSheet(); }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();
-  window.CustomProfessions={reloadLibrary:load,listProfessionNames:listProfessionNames,findProfessionByName:findProfessionByName,addGrantedSkills:addGrantedSkills,removeGrantedSkills:removeGrantedSkills,refresh:renderAll};
+  window.CustomProfessions={reloadLibrary:load,listProfessionNames:listProfessionNames,findProfessionByName:findProfessionByName,addGrantedSkills:addGrantedSkills,removeGrantedSkills:removeGrantedSkills,addManualSkill:addManualSkill,refresh:renderAll};
   window.CRISCustomProfessionsSync={syncAfterLogin:syncAfterLogin,resetOnLogout:resetOnLogout};
 })();
